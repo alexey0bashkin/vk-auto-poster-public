@@ -38,13 +38,15 @@ jobs:
           CATEGORIES_JSON: ${{ secrets.CATEGORIES_JSON }}
           PUBLIC_LINK: ${{ vars.PUBLIC_LINK }}
           PUBLIC_CAPTION: ${{ vars.PUBLIC_CAPTION }}
+          MIN_MUSIC: ${{ vars.MIN_MUSIC }}
+          MAX_MUSIC: ${{ vars.MAX_MUSIC }}
 
       - name: Commit state files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          for file in used_photos.json category_stats.json used_quotes.json scheduled_posts.json; do
+          for file in used_photos.json used_music.json category_stats.json scheduled_posts.json; do
             [ -f "$file" ] && git add "$file"
           done
 
