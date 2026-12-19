@@ -1,6 +1,5 @@
 import os
 import json
-import re
 import time
 import random
 from datetime import datetime, timedelta
@@ -26,14 +25,14 @@ REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
 DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-PHOTOS_PER_POST = int(os.getenv("PHOTOS_PER_POST", "9"))
+MIN_PHOTOS = int(os.getenv("MIN_PHOTOS", "1"))
+MAX_PHOTOS = int(os.getenv("MAX_PHOTOS", "9"))
 POST_INTERVAL_HOURS = int(os.getenv("POST_INTERVAL_HOURS", "6"))
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
 USED_PHOTOS_FILE = os.path.join(DATA_DIR, "used_photos.json")
 CATEGORY_STATS_FILE = os.path.join(DATA_DIR, "category_stats.json")
-USED_QUOTES_FILE = os.path.join(DATA_DIR, "used_quotes.json")
 SCHEDULED_POSTS_FILE = os.path.join(DATA_DIR, "scheduled_posts.json")
 
 
@@ -43,10 +42,8 @@ class ScheduledPhotoPoster:
         self.version = "5.131"
         self.timeout = 90
         self.used_photos = self._load_set(USED_PHOTOS_FILE)
-        self.used_quotes = self._load_set(USED_QUOTES_FILE)
         self.category_stats = self._load_stats()
         self.scheduled_posts = self._load_schedule()
-        self.quotes = self._load_quotes()
         self.category_photos = {}
 
     def _load_set(self, path: str) -> set:
@@ -101,15 +98,6 @@ class ScheduledPhotoPoster:
         with open(SCHEDULED_POSTS_FILE, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2, ensure_ascii=False)
 
-    def _load_quotes(self) -> list:
-        for name in ("Quotes - for posting2.txt", "Quotes.txt", "quotes.txt"):
-            path = os.path.join(DATA_DIR, name)
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    blocks = re.split(r"\n\s*\n", f.read().strip())
-                return [b.strip() for b in blocks if b.strip() and not b.strip().startswith("#")]
-        return ["Новый день", "Вперёд"]
-
     def get_drive_photos(self, folder_id: str) -> list:
         photos, token = [], None
         while True:
@@ -135,8 +123,8 @@ class ScheduledPhotoPoster:
                 break
         return photos
 
-    def choose_category(self):
-        eligible = {k: len(v) for k, v in self.category_photos.items() if len(v) >= PHOTOS_PER_POST}
+    def choose_category(self, target_count: int):
+        eligible = {k: len(v) for k, v in self.category_photos.items() if len(v) >= target_count}
         if not eligible:
             eligible = {k: len(v) for k, v in self.category_photos.items() if v}
         if not eligible:
@@ -176,6 +164,9 @@ class ScheduledPhotoPoster:
                     up = requests.post(srv["upload_url"], files={"photo": ("photo.jpg", raw)}, timeout=self.timeout)
                     up.raise_for_status()
                     up_json = up.json()
+                    if not up_json.get("photo"):
+                        time.sleep(3)
+                        continue
                     saved = self.api("photos.saveWallPhoto", {
                         "group_id": MY_GROUP_ID,
                         "photo": up_json.get("photo"),
@@ -199,26 +190,21 @@ class ScheduledPhotoPoster:
             all_photos = self.get_drive_photos(folder_id)
             self.category_photos[name] = [p for p in all_photos if p["id"] not in self.used_photos]
 
-        category = self.choose_category()
+        photos_count = random.randint(MIN_PHOTOS, MAX_PHOTOS)
+        category = self.choose_category(photos_count)
         if not category:
             print("Нет новых фото для публикации")
             return
 
         pool = self.category_photos[category]
         selected = (
-            random.sample(pool, PHOTOS_PER_POST)
-            if len(pool) >= PHOTOS_PER_POST
-            else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
+            random.sample(pool, photos_count)
+            if len(pool) >= photos_count
+            else [random.choice(pool) for _ in range(photos_count)]
         )
+        print(f"Выбрана категория '{category}', количество фото: {photos_count}")
 
-        available_quotes = [q for q in self.quotes if q not in self.used_quotes] or list(self.quotes)
-        quote = random.choice(available_quotes) if available_quotes else None
-        if quote:
-            self.used_quotes.add(quote)
-            self._save_set(USED_QUOTES_FILE, self.used_quotes)
-
-        link_block = f"[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else ""
-        message = f"{quote}\n\n{link_block}".strip() if quote else link_block
+        message = f"[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else ""
 
         attachments, uploaded_ids = self.upload_photos(selected, message)
         if not attachments:
