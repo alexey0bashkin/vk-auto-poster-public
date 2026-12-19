@@ -244,22 +244,30 @@ class GoogleDrivePhotoPoster:
         return attachments, uploaded_ids
 
     def create_scheduled_post(self, attachments: list, publish_date: datetime, message: str):
-        params = {
-            "owner_id": f"-{self.group_id}",
-            "from_group": 1,
-            "attachments": ",".join(attachments),
-            "message": message,
-            "publish_date": int(publish_date.timestamp()),
-            "primary_attachments_mode": "grid",
-        }
-        if DONUT_ENABLED:
-            if DONUT_FLAG:
-                params["donut"] = 1
+    params = {
+        "owner_id": f"-{self.group_id}",
+        "from_group": 1,
+        "attachments": ",".join(attachments),
+        "message": message,
+        "publish_date": int(publish_date.timestamp()),
+        "primary_attachments_mode": "grid",
+    }
+    if DONUT_ENABLED:
+        if DONUT_FLAG:
+            params["donut"] = 1
+        if DONUT_PAID_DURATION is not None:
             params["donut_paid_duration"] = DONUT_PAID_DURATION
 
-        result = self._api_request("wall.post", params)
-        post_id = result.get("post_id") if isinstance(result, dict) else None
-        return bool(post_id), post_id
+    result = self._api_request("wall.post", params)
+    if isinstance(result, dict) and "error" in result:
+        err_msg = str(result["error"].get("error_msg", "")).lower()
+        if "donut" in err_msg and "donut_paid_duration" in params:
+            fallback_params = dict(params)
+            fallback_params.pop("donut_paid_duration", None)
+            result = self._api_request("wall.post", fallback_params)
+
+    post_id = result.get("post_id") if isinstance(result, dict) and "error" not in result else None
+    return bool(post_id), post_id
 
     def run(self):
         publish_time = self.get_next_post_time()
