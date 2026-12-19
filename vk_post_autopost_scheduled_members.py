@@ -36,8 +36,6 @@ def env_int(name: str, default: int) -> int:
 PHOTOS_PER_POST = env_int("PHOTOS_PER_POST", 9)
 POST_INTERVAL_HOURS = env_int("POST_INTERVAL_HOURS", 12)
 DONUT_ENABLED = os.getenv("DONUT_ENABLED", "1") == "1"
-DONUT_FLAG = os.getenv("DONUT_FLAG", "0") == "1"
-DONUT_PAID_DURATION = env_int("DONUT_PAID_DURATION", -1)
 
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
@@ -244,30 +242,28 @@ class GoogleDrivePhotoPoster:
         return attachments, uploaded_ids
 
     def create_scheduled_post(self, attachments: list, publish_date: datetime, message: str):
-    params = {
-        "owner_id": f"-{self.group_id}",
-        "from_group": 1,
-        "attachments": ",".join(attachments),
-        "message": message,
-        "publish_date": int(publish_date.timestamp()),
-        "primary_attachments_mode": "grid",
-    }
-    if DONUT_ENABLED:
-        if DONUT_FLAG:
+        params = {
+            "owner_id": f"-{self.group_id}",
+            "from_group": 1,
+            "attachments": ",".join(attachments),
+            "message": message,
+            "publish_date": int(publish_date.timestamp()),
+            "primary_attachments_mode": "grid",
+        }
+        if DONUT_ENABLED:
             params["donut"] = 1
-        if DONUT_PAID_DURATION is not None:
-            params["donut_paid_duration"] = DONUT_PAID_DURATION
+            params["donut_paid_duration"] = 86400 * 365
 
-    result = self._api_request("wall.post", params)
-    if isinstance(result, dict) and "error" in result:
-        err_msg = str(result["error"].get("error_msg", "")).lower()
-        if "donut" in err_msg and "donut_paid_duration" in params:
-            fallback_params = dict(params)
-            fallback_params.pop("donut_paid_duration", None)
-            result = self._api_request("wall.post", fallback_params)
+        result = self._api_request("wall.post", params)
+        if isinstance(result, dict) and "error" in result:
+            err_msg = str(result["error"].get("error_msg", "")).lower()
+            if "donut" in err_msg and "donut_paid_duration" in params:
+                fallback_params = dict(params)
+                fallback_params.pop("donut_paid_duration", None)
+                result = self._api_request("wall.post", fallback_params)
 
-    post_id = result.get("post_id") if isinstance(result, dict) and "error" not in result else None
-    return bool(post_id), post_id
+        post_id = result.get("post_id") if isinstance(result, dict) and "error" not in result else None
+        return bool(post_id), post_id
 
     def run(self):
         publish_time = self.get_next_post_time()
