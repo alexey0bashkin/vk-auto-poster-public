@@ -1,7 +1,7 @@
 import os
 import sys
-import json
 import re
+import json
 import time
 import random
 from datetime import datetime, timedelta
@@ -36,6 +36,8 @@ def env_int(name: str, default: int) -> int:
 PHOTOS_PER_POST = env_int("PHOTOS_PER_POST", 9)
 POST_INTERVAL_HOURS = env_int("POST_INTERVAL_HOURS", 12)
 DONUT_ENABLED = os.getenv("DONUT_ENABLED", "1") == "1"
+DONUT_FLAG = os.getenv("DONUT_FLAG", "0") == "1"
+DONUT_PAID_DURATION = env_int("DONUT_PAID_DURATION", -1)
 
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
@@ -199,7 +201,7 @@ class GoogleDrivePhotoPoster:
         data = resp.json()
         if "error" in data:
             print(f"VK API ошибка ({method}): {data['error'].get('error_msg')}")
-            return {}
+            return {"error": data["error"]}
         return data.get("response", {})
 
     def upload_photos_to_wall(self, photos: list, caption_text: str):
@@ -220,7 +222,7 @@ class GoogleDrivePhotoPoster:
                     )
                     up_resp.raise_for_status()
                     up_data = up_resp.json()
-                    if not up_data.get("photo"):
+                    if not isinstance(up_data, dict) or not up_data.get("photo"):
                         time.sleep(3)
                         continue
                     saved = self._api_request("photos.saveWallPhoto", {
@@ -251,8 +253,9 @@ class GoogleDrivePhotoPoster:
             "primary_attachments_mode": "grid",
         }
         if DONUT_ENABLED:
-            # В VK API нельзя задать 365 дней; -1 означает доступ исключительно для донов (бессрочно)
-            params["donut_paid_duration"] = -1
+            if DONUT_FLAG:
+                params["donut"] = 1
+            params["donut_paid_duration"] = DONUT_PAID_DURATION
 
         result = self._api_request("wall.post", params)
         post_id = result.get("post_id") if isinstance(result, dict) else None
