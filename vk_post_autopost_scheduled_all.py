@@ -25,10 +25,20 @@ REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
 DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
 os.makedirs(DATA_DIR, exist_ok=True)
 
+def env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
 PHOTOS_PER_POST = 9
-MIN_MUSIC = int(os.getenv("MIN_MUSIC", "1"))
-MAX_MUSIC = int(os.getenv("MAX_MUSIC", "3"))
-POST_INTERVAL_HOURS = int(os.getenv("POST_INTERVAL_HOURS", "6"))
+MIN_MUSIC = env_int("MIN_MUSIC", 1)
+MAX_MUSIC = env_int("MAX_MUSIC", 3)
+POST_INTERVAL_HOURS = env_int("POST_INTERVAL_HOURS", 6)
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
