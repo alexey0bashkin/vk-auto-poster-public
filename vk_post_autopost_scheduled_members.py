@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import re
 import time
@@ -21,8 +22,19 @@ REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
 DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-PHOTOS_PER_POST = int(os.getenv("PHOTOS_PER_POST", "9"))
-POST_INTERVAL_HOURS = int(os.getenv("POST_INTERVAL_HOURS", "12"))
+
+def env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
+PHOTOS_PER_POST = env_int("PHOTOS_PER_POST", 9)
+POST_INTERVAL_HOURS = env_int("POST_INTERVAL_HOURS", 12)
 DONUT_ENABLED = os.getenv("DONUT_ENABLED", "1") == "1"
 
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
@@ -44,7 +56,7 @@ class GoogleDrivePhotoPoster:
         self.group_id = str(group_id)
         self.api_key = api_key
         self.api_url = "https://api.vk.com/method/"
-        self.version = "5.131"
+        self.version = "5.199"
         self.request_timeout = 90
         self.upload_timeout = 90
 
@@ -208,6 +220,9 @@ class GoogleDrivePhotoPoster:
                     )
                     up_resp.raise_for_status()
                     up_data = up_resp.json()
+                    if not up_data.get("photo"):
+                        time.sleep(3)
+                        continue
                     saved = self._api_request("photos.saveWallPhoto", {
                         "group_id": self.group_id,
                         "photo": up_data.get("photo"),
@@ -236,8 +251,8 @@ class GoogleDrivePhotoPoster:
             "primary_attachments_mode": "grid",
         }
         if DONUT_ENABLED:
-            params["donut"] = 1
-            params["donut_paid_duration"] = 86400 * 365
+            # В VK API нельзя задать 365 дней; -1 означает доступ исключительно для донов (бессрочно)
+            params["donut_paid_duration"] = -1
 
         result = self._api_request("wall.post", params)
         post_id = result.get("post_id") if isinstance(result, dict) else None
@@ -265,20 +280,23 @@ class GoogleDrivePhotoPoster:
         attachments, uploaded_ids = self.upload_photos_to_wall(selected, message)
         if not attachments:
             print("Не удалось загрузить ни одного фото")
-            return
+            sys.exit(1)
 
         ok, post_id = self.create_scheduled_post(attachments, publish_time, message)
-        if ok:
-            self.used_photos.update(uploaded_ids)
-            self._save_set(USED_PHOTOS_FILE, self.used_photos)
-            self.category_stats[category_name]["posts_count"] += 1
-            self.category_stats[category_name]["last_post_time"] = datetime.now().isoformat()
-            self._save_category_stats()
-            self.scheduled_posts["last_post_time"] = datetime.now()
-            self.scheduled_posts["next_post_time"] = publish_time
-            self.scheduled_posts["posts_created"] = self.scheduled_posts.get("posts_created", 0) + 1
-            self._save_scheduled_posts()
-            print(f"Создан отложенный пост {post_id} на {publish_time.isoformat()}")
+        if not ok:
+            print("Не удалось создать отложенный пост")
+            sys.exit(1)
+
+        self.used_photos.update(uploaded_ids)
+        self._save_set(USED_PHOTOS_FILE, self.used_photos)
+        self.category_stats[category_name]["posts_count"] += 1
+        self.category_stats[category_name]["last_post_time"] = datetime.now().isoformat()
+        self._save_category_stats()
+        self.scheduled_posts["last_post_time"] = datetime.now()
+        self.scheduled_posts["next_post_time"] = publish_time
+        self.scheduled_posts["posts_created"] = self.scheduled_posts.get("posts_created", 0) + 1
+        self._save_scheduled_posts()
+        print(f"Создан отложенный пост {post_id} на {publish_time.isoformat()}")
 
 
 if __name__ == "__main__":
