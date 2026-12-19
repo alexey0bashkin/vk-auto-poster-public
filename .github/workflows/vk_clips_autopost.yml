@@ -48,6 +48,6 @@ jobs:
 
           if ! git diff --cached --quiet; then
             git commit -m "Update clips state [skip ci]"
-            git pull --rebase origin main
+            git pull --rebase -X theirs origin main
             git push origin main
           fi
