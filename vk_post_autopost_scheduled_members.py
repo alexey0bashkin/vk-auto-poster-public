@@ -12,7 +12,10 @@ MY_GROUP_ID = os.getenv("VK_GROUP_ID")
 DRIVE_FOLDER_ID = os.getenv("DRIVE_FOLDER_ID")
 
 if not VK_TOKEN or not GOOGLE_API_KEY or not MY_GROUP_ID or not DRIVE_FOLDER_ID:
-    raise ValueError("Не заданы обязательные переменные окружения: VK_TOKEN, GOOGLE_API_KEY, VK_GROUP_ID, DRIVE_FOLDER_ID")
+    raise ValueError(
+        "Не заданы обязательные переменные окружения: "
+        "VK_TOKEN, GOOGLE_API_KEY, VK_GROUP_ID, DRIVE_FOLDER_ID"
+    )
 
 REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
 DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
@@ -25,9 +28,9 @@ DONUT_ENABLED = os.getenv("DONUT_ENABLED", "1") == "1"
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
-USED_PHOTOS_FILE = os.path.join(DATA_DIR, "used_photos.json")
+USED_PHOTOS_FILE = os.path.join(DATA_DIR, "used_photos_members.json")
 CATEGORY_STATS_FILE = os.path.join(DATA_DIR, "category_stats_members.json")
-USED_QUOTES_FILE = os.path.join(DATA_DIR, "used_quotes.json")
+USED_QUOTES_FILE = os.path.join(DATA_DIR, "used_quotes_members.json")
 SCHEDULED_POSTS_FILE = os.path.join(DATA_DIR, "scheduled_posts_members.json")
 
 CATEGORIES = {
@@ -101,8 +104,16 @@ class GoogleDrivePhotoPoster:
 
     def _save_scheduled_posts(self) -> None:
         payload = {
-            "last_post_time": self.scheduled_posts["last_post_time"].isoformat() if self.scheduled_posts["last_post_time"] else None,
-            "next_post_time": self.scheduled_posts["next_post_time"].isoformat() if self.scheduled_posts["next_post_time"] else None,
+            "last_post_time": (
+                self.scheduled_posts["last_post_time"].isoformat()
+                if self.scheduled_posts["last_post_time"]
+                else None
+            ),
+            "next_post_time": (
+                self.scheduled_posts["next_post_time"].isoformat()
+                if self.scheduled_posts["next_post_time"]
+                else None
+            ),
             "posts_created": self.scheduled_posts.get("posts_created", 0),
         }
         with open(SCHEDULED_POSTS_FILE, "w", encoding="utf-8") as f:
@@ -190,7 +201,11 @@ class GoogleDrivePhotoPoster:
                     if not upload_url:
                         time.sleep(3)
                         continue
-                    up_resp = requests.post(upload_url, files={"photo": ("photo.jpg", img_data)}, timeout=self.upload_timeout)
+                    up_resp = requests.post(
+                        upload_url,
+                        files={"photo": ("photo.jpg", img_data)},
+                        timeout=self.upload_timeout,
+                    )
                     up_resp.raise_for_status()
                     up_data = up_resp.json()
                     saved = self._api_request("photos.saveWallPhoto", {
@@ -237,7 +252,11 @@ class GoogleDrivePhotoPoster:
         if not category_name:
             return
         pool = self.category_photos[category_name]
-        selected = random.sample(pool, PHOTOS_PER_POST) if len(pool) >= PHOTOS_PER_POST else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
+        selected = (
+            random.sample(pool, PHOTOS_PER_POST)
+            if len(pool) >= PHOTOS_PER_POST
+            else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
+        )
 
         quote = self.get_random_quote()
         link_block = f"[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else ""
