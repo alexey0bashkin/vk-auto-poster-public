@@ -14,8 +14,12 @@ CATEGORIES_JSON = os.getenv("CATEGORIES_JSON", "{}")
 if not VK_TOKEN or not GOOGLE_API_KEY or not MY_GROUP_ID:
     raise ValueError("Не заданы VK_TOKEN, GOOGLE_API_KEY или VK_GROUP_ID")
 
-CATEGORIES = json.loads(CATEGORIES_JSON)
-if not CATEGORIES:
+try:
+    CATEGORIES = json.loads(CATEGORIES_JSON)
+except json.JSONDecodeError as e:
+    raise ValueError(f"Некорректный JSON в CATEGORIES_JSON: {e}") from e
+
+if not isinstance(CATEGORIES, dict) or not CATEGORIES:
     raise ValueError("Не задан CATEGORIES_JSON с маппингом {название: folder_id}")
 
 REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
@@ -82,8 +86,16 @@ class ScheduledPhotoPoster:
 
     def _save_schedule(self) -> None:
         payload = {
-            "last_post_time": self.scheduled_posts["last_post_time"].isoformat() if self.scheduled_posts["last_post_time"] else None,
-            "next_post_time": self.scheduled_posts["next_post_time"].isoformat() if self.scheduled_posts["next_post_time"] else None,
+            "last_post_time": (
+                self.scheduled_posts["last_post_time"].isoformat()
+                if self.scheduled_posts["last_post_time"]
+                else None
+            ),
+            "next_post_time": (
+                self.scheduled_posts["next_post_time"].isoformat()
+                if self.scheduled_posts["next_post_time"]
+                else None
+            ),
             "posts_created": self.scheduled_posts.get("posts_created", 0),
         }
         with open(SCHEDULED_POSTS_FILE, "w", encoding="utf-8") as f:
@@ -193,7 +205,11 @@ class ScheduledPhotoPoster:
             return
 
         pool = self.category_photos[category]
-        selected = random.sample(pool, PHOTOS_PER_POST) if len(pool) >= PHOTOS_PER_POST else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
+        selected = (
+            random.sample(pool, PHOTOS_PER_POST)
+            if len(pool) >= PHOTOS_PER_POST
+            else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
+        )
 
         available_quotes = [q for q in self.quotes if q not in self.used_quotes] or list(self.quotes)
         quote = random.choice(available_quotes) if available_quotes else None
