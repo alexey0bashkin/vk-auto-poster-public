@@ -228,7 +228,7 @@ class GoogleDrivePhotoPoster:
             print(f"❌ Ошибка загрузки цитат: {e}")
             return []
 
-    def get_random_quote(self):
+    def pick_quote(self):
         available_quotes = [q for q in self.quotes if q not in self.used_quotes]
         if not available_quotes:
             print("⚠️ Все цитаты использованы, сбрасываю список")
@@ -236,10 +236,7 @@ class GoogleDrivePhotoPoster:
             available_quotes = self.quotes.copy()
         if not available_quotes:
             return None
-        quote = random.choice(available_quotes)
-        self.used_quotes.add(quote)
-        self._save_used_quotes()
-        return quote
+        return random.choice(available_quotes)
 
     def get_photos_from_drive_folder(self, folder_id):
         url = "https://www.googleapis.com/drive/v3/files"
@@ -414,10 +411,9 @@ class GoogleDrivePhotoPoster:
         return attachments, uploaded_ids
 
     def create_scheduled_post(self, attachments, publish_date, message):
-        """Создает отложенный приватный пост (только для донатеров) с отображением в виде сетки"""
         publish_timestamp = int(publish_date.timestamp())
 
-        params = {
+        base_params = {
             "owner_id": f"-{self.group_id}",
             "from_group": 1,
             "attachments": ",".join(attachments),
@@ -426,31 +422,34 @@ class GoogleDrivePhotoPoster:
             "primary_attachments_mode": "grid",
         }
         if DONUT_ENABLED:
-            params["donut"] = 1
-            params["donut_paid_duration"] = 86400 * 365
+            base_params["donut"] = 1
 
-        print("\n📝 Отправляем запрос на создание отложенного поста...")
-        print(f"   Время публикации (timestamp): {publish_timestamp}")
-        print(f"   Количество фото: {len(attachments)}")
-        print("   Формат отображения: СЕТКА")
-        print(f"   Текст поста: {message[:100]}...")
-        print("   🔒 ПОСТ БУДЕТ ПРИВАТНЫМ (только для донатеров)")
+        raw_duration = os.getenv("DONUT_PAID_DURATION", "").strip()
+        attempts = []
+        if DONUT_ENABLED and raw_duration:
+            try:
+                p = dict(base_params)
+                p["donut_paid_duration"] = int(raw_duration)
+                attempts.append(p)
+            except ValueError:
+                pass
+        attempts.append(base_params)
 
-        result = self._api_request("wall.post", params)
-
-        if result and isinstance(result, dict) and result.get("post_id"):
-            post_id = result["post_id"]
-            print("\n✅ ОТЛОЖЕННЫЙ ПРИВАТНЫЙ ПОСТ СОЗДАН!")
-            print(f"   ID поста: {post_id}")
-            print(f"   Будет опубликован: {publish_date.strftime('%Y-%m-%d %H:%M:%S')}")
-            print(f"   Ссылка: https://vk.com/wall-{self.group_id}_{post_id}")
-            print("   🔒 Пост доступен ТОЛЬКО для донатеров")
-            print("   📐 Формат отображения: СЕТКА")
-            return True, post_id
+        result = {}
+        for params in attempts:
+            print("\n📝 Отправляем запрос на создание отложенного поста...")
+            print(f"   donut_paid_duration: {params.get('donut_paid_duration', 'не передаётся')}")
+            result = self._api_request("wall.post", params)
+            if isinstance(result, dict) and result.get("post_id"):
+                post_id = result["post_id"]
+                print(f"\n✅ ОТЛОЖЕННЫЙ ПОСТ СОЗДАН: {post_id}")
+                print(f"   Ссылка: https://vk.com/wall-{self.group_id}_{post_id}")
+                return True, post_id
+            err_msg = str((result or {}).get("error", {}).get("error_msg", "")).lower()
+            if "donut" not in err_msg:
+                break
 
         print("\n❌ Ошибка создания отложенного поста")
-        if result and isinstance(result, dict) and "error" in result:
-            print(f"   Ошибка VK API: {result}")
         return False, None
 
     def _api_request(self, method, params):
@@ -487,7 +486,7 @@ class GoogleDrivePhotoPoster:
             return
 
         photos = self.get_photos_from_category(chosen_category, PHOTOS_PER_POST)
-        quote = self.get_random_quote()
+        quote = self.pick_quote()
 
         if quote:
             photo_caption = f"{quote}\n\n[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else quote
@@ -514,6 +513,10 @@ class GoogleDrivePhotoPoster:
             print("\n❌ Не удалось создать отложенный пост")
             sys.exit(1)
 
+        if quote:
+            self.used_quotes.add(quote)
+            self._save_used_quotes()
+
         for photo_id in uploaded_ids:
             if photo_id != "dummy":
                 self.used_photos.add(photo_id)
@@ -530,8 +533,6 @@ class GoogleDrivePhotoPoster:
         print(f"📊 Всего создано отложенных постов: {self.scheduled_posts.get('posts_created', 0)}")
         print(f"📸 Загружено фото: {len(attachments)}/{PHOTOS_PER_POST}")
         print("📐 Формат отображения: СЕТКА (primary_attachments_mode=grid)")
-        print("\n⏰ Пост будет опубликован автоматически ВКонтакте в указанное время")
-        print("🔒 ПОСТ НАВСЕГДА ПРИВАТНЫЙ (только для донатеров)")
 
 
 if __name__ == "__main__":
