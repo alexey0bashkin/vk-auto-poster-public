@@ -26,11 +26,14 @@ DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
 os.makedirs(DATA_DIR, exist_ok=True)
 
 PHOTOS_PER_POST = 9
+MIN_MUSIC = int(os.getenv("MIN_MUSIC", "1"))
+MAX_MUSIC = int(os.getenv("MAX_MUSIC", "3"))
 POST_INTERVAL_HOURS = int(os.getenv("POST_INTERVAL_HOURS", "6"))
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
 USED_PHOTOS_FILE = os.path.join(DATA_DIR, "used_photos.json")
+USED_MUSIC_FILE = os.path.join(DATA_DIR, "used_music.json")
 CATEGORY_STATS_FILE = os.path.join(DATA_DIR, "category_stats.json")
 SCHEDULED_POSTS_FILE = os.path.join(DATA_DIR, "scheduled_posts.json")
 
@@ -38,11 +41,13 @@ SCHEDULED_POSTS_FILE = os.path.join(DATA_DIR, "scheduled_posts.json")
 class ScheduledPhotoPoster:
     def __init__(self):
         self.api_url = "https://api.vk.com/method/"
-        self.version = "5.131"
+        self.version = "5.199"
         self.timeout = 90
         self.used_photos = self._load_set(USED_PHOTOS_FILE)
+        self.used_music = self._load_set(USED_MUSIC_FILE)
         self.category_stats = self._load_stats()
         self.scheduled_posts = self._load_schedule()
+        self.music_pool = self._load_music_pool()
         self.category_photos = {}
 
     def _load_set(self, path: str) -> set:
@@ -54,6 +59,21 @@ class ScheduledPhotoPoster:
     def _save_set(self, path: str, data: set) -> None:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(list(data), f, indent=2, ensure_ascii=False)
+
+    def _load_music_pool(self) -> list:
+        for name in ("music_pool.json", "music_pool (1).json"):
+            path = os.path.join(DATA_DIR, name)
+            if os.path.exists(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    if isinstance(data, list):
+                        cleaned = [str(x).strip() for x in data if str(x).strip()]
+                        # Убираем дубликаты с сохранением порядка
+                        return list(dict.fromkeys(cleaned))
+                except Exception as e:
+                    print(f"Ошибка чтения {path}: {e}")
+        return []
 
     def _load_stats(self) -> dict:
         default = {k: {"posts_count": 0, "last_post_time": None} for k in CATEGORIES}
@@ -139,6 +159,19 @@ class ScheduledPhotoPoster:
             weights.append(photo_w * freq_w)
         return random.choices(names, weights=weights, k=1)[0]
 
+    def pick_music(self) -> list:
+        if not self.music_pool or MAX_MUSIC <= 0:
+            return []
+        available = [t for t in self.music_pool if t not in self.used_music]
+        if not available:
+            print("Все треки из пула использованы, сбрасываю used_music.json")
+            self.used_music.clear()
+            available = list(self.music_pool)
+        low = max(1, min(MIN_MUSIC, MAX_MUSIC, len(available)))
+        high = max(low, min(MAX_MUSIC, len(available), 10))
+        count = random.randint(low, high)
+        return random.sample(available, count)
+
     def api(self, method: str, params: dict) -> dict:
         params = dict(params)
         params.update({"access_token": VK_TOKEN, "v": self.version})
@@ -195,33 +228,43 @@ class ScheduledPhotoPoster:
             return
 
         pool = self.category_photos[category]
-        selected = (
+        selected_photos = (
             random.sample(pool, PHOTOS_PER_POST)
             if len(pool) >= PHOTOS_PER_POST
             else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
         )
-        print(f"Выбрана категория '{category}', количество фото: {PHOTOS_PER_POST}")
+        selected_music = self.pick_music()
+        print(f"Выбрана категория '{category}', фото: {PHOTOS_PER_POST}, треков: {len(selected_music)}")
 
         message = f"[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else ""
 
-        attachments, uploaded_ids = self.upload_photos(selected, message)
-        if not attachments:
+        photo_attachments, uploaded_ids = self.upload_photos(selected_photos, message)
+        if not photo_attachments:
             print("Не удалось загрузить фото")
             return
 
+        attachments = list(photo_attachments) + selected_music
         base = self.scheduled_posts.get("next_post_time") or datetime.now()
         publish_time = base + timedelta(hours=POST_INTERVAL_HOURS)
-        res = self.api("wall.post", {
+
+        params = {
             "owner_id": f"-{MY_GROUP_ID}",
             "from_group": 1,
             "attachments": ",".join(attachments),
             "message": message,
             "publish_date": int(publish_time.timestamp()),
-            "primary_attachments_mode": "grid",
-        })
+        }
+        # В режиме grid VK не добавляет аудио, поэтому включаем grid только без треков
+        if not selected_music:
+            params["primary_attachments_mode"] = "grid"
+
+        res = self.api("wall.post", params)
         if res.get("post_id"):
             self.used_photos.update(uploaded_ids)
             self._save_set(USED_PHOTOS_FILE, self.used_photos)
+            if selected_music:
+                self.used_music.update(selected_music)
+                self._save_set(USED_MUSIC_FILE, self.used_music)
             self.category_stats[category]["posts_count"] += 1
             self.category_stats[category]["last_post_time"] = datetime.now().isoformat()
             self._save_stats()
