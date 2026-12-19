@@ -1,0 +1,53 @@
+name: Clips autoposting
+
+on:
+  schedule:
+    - cron: '0 7,13,19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  post_clips:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+
+      - name: Run VK Clips Poster
+        run: python vk_clips_autopost.py
+        env:
+          VK_TOKEN: ${{ secrets.VK_TOKEN }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          VK_GROUP_ID: ${{ vars.VK_GROUP_ID }}
+          DRIVE_CLIPS_FOLDER_ID: ${{ secrets.DRIVE_CLIPS_FOLDER_ID }}
+          PUBLIC_LINK: ${{ vars.PUBLIC_LINK }}
+          PUBLIC_CAPTION: ${{ vars.PUBLIC_CAPTION }}
+
+      - name: Commit state files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          [ -f "used_clips.json" ] && git add used_clips.json
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Update clips state [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi
