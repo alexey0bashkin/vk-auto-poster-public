@@ -81,7 +81,11 @@ class VKClipsPoster:
         if "confirm" in resp.text and "download" in resp.text:
             m = re.search(r"confirm=([^&]+)", resp.text)
             if m:
-                resp = session.get(f"{clip['url']}&confirm={m.group(1)}", allow_redirects=True, timeout=60)
+                resp = session.get(
+                    f"{clip['url']}&confirm={m.group(1)}",
+                    allow_redirects=True,
+                    timeout=60,
+                )
         if resp.status_code == 200 and "virus" not in resp.text.lower():
             return resp.content
         return None
@@ -93,10 +97,18 @@ class VKClipsPoster:
         upload_url = srv.get("upload_url")
         if not upload_url:
             return None
-        up = requests.post(upload_url, files={"video_file": (filename, video_data, "video/mp4")}, timeout=120)
+        up = requests.post(
+            upload_url,
+            files={"video_file": (filename, video_data, "video/mp4")},
+            timeout=120,
+        )
         if up.status_code != 200:
             return None
-        return {"video_id": srv.get("video_id"), "owner_id": srv.get("owner_id"), "filename": filename}
+        return {
+            "video_id": srv.get("video_id"),
+            "owner_id": srv.get("owner_id"),
+            "filename": filename,
+        }
 
     def run(self):
         all_clips = self.get_clips_from_drive()
