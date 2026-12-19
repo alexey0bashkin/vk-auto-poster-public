@@ -30,7 +30,7 @@ jobs:
           pip install requests pillow
 
       - name: Create scheduled post
-        run: python vk_post_autopost_nine_scheduled_donat_v2.py
+        run: python vk_post_autopost_scheduled_members.py
         env:
           VK_TOKEN: ${{ secrets.VK_TOKEN }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
