@@ -31,6 +31,12 @@ POST_INTERVAL_HOURS = int(os.getenv("POST_INTERVAL_HOURS", "6"))
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
+# Настройки музыки (один случайный трек)
+PLAYLIST_OWNER_ID = os.getenv("PLAYLIST_OWNER_ID", "-147845620")
+PLAYLIST_ID = os.getenv("PLAYLIST_ID", "2735")
+PLAYLIST_ACCESS_KEY = os.getenv("PLAYLIST_ACCESS_KEY", "c3c868612654f6a991")
+AUDIO_ATTACHMENTS_JSON = os.getenv("AUDIO_ATTACHMENTS_JSON", "[]")
+
 USED_PHOTOS_FILE = os.path.join(DATA_DIR, "used_photos.json")
 CATEGORY_STATS_FILE = os.path.join(DATA_DIR, "category_stats.json")
 SCHEDULED_POSTS_FILE = os.path.join(DATA_DIR, "scheduled_posts.json")
@@ -151,6 +157,41 @@ class ScheduledPhotoPoster:
             return {}
         return data.get("response", {})
 
+    def get_random_audio_attachment(self):
+        """Пытается взять случайный трек из плейлиста VK, иначе из AUDIO_ATTACHMENTS_JSON."""
+        if PLAYLIST_OWNER_ID and PLAYLIST_ID:
+            params = {
+                "owner_id": PLAYLIST_OWNER_ID,
+                "album_id": PLAYLIST_ID,
+                "count": 200,
+            }
+            if PLAYLIST_ACCESS_KEY:
+                params["access_key"] = PLAYLIST_ACCESS_KEY
+
+            res = self.api("audio.get", params)
+            items = res.get("items", []) if isinstance(res, dict) else []
+            if items:
+                track = random.choice(items)
+                owner_id = track.get("owner_id")
+                track_id = track.get("id")
+                if owner_id is not None and track_id is not None:
+                    title = f"{track.get('artist', '')} — {track.get('title', '')}".strip(" —")
+                    print(f"Выбран трек из плейлиста: {title}")
+                    return f"audio{owner_id}_{track_id}"
+
+        try:
+            audio_pool = json.loads(AUDIO_ATTACHMENTS_JSON)
+        except json.JSONDecodeError:
+            audio_pool = []
+
+        if isinstance(audio_pool, list) and audio_pool:
+            chosen = random.choice(audio_pool)
+            print(f"Выбран трек из AUDIO_ATTACHMENTS_JSON: {chosen}")
+            return chosen
+
+        print("Аудио не получено (плейлист недоступен для токена, AUDIO_ATTACHMENTS_JSON пуст)")
+        return None
+
     def upload_photos(self, photos: list, caption: str):
         attachments, ids = [], []
         for photo in photos:
@@ -213,14 +254,25 @@ class ScheduledPhotoPoster:
 
         base = self.scheduled_posts.get("next_post_time") or datetime.now()
         publish_time = base + timedelta(hours=POST_INTERVAL_HOURS)
-        res = self.api("wall.post", {
+
+        post_params = {
             "owner_id": f"-{MY_GROUP_ID}",
             "from_group": 1,
-            "attachments": ",".join(attachments),
             "message": message,
             "publish_date": int(publish_time.timestamp()),
             "primary_attachments_mode": "grid",
-        })
+        }
+
+        audio_attachment = self.get_random_audio_attachment()
+        if audio_attachment:
+            attachments_with_audio = list(attachments) + [audio_attachment]
+            res = self.api("wall.post", {**post_params, "attachments": ",".join(attachments_with_audio)})
+            if not res.get("post_id"):
+                print("Не удалось прикрепить трек, создаю пост только с фото...")
+                res = self.api("wall.post", {**post_params, "attachments": ",".join(attachments)})
+        else:
+            res = self.api("wall.post", {**post_params, "attachments": ",".join(attachments)})
+
         if res.get("post_id"):
             self.used_photos.update(uploaded_ids)
             self._save_set(USED_PHOTOS_FILE, self.used_photos)
