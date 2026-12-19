@@ -1,0 +1,55 @@
+name: Scheduled posts
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create_scheduled_post:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests pillow
+
+      - name: Create scheduled post
+        run: python vk_post_autopost_nine_scheduled_v2.py
+        env:
+          VK_TOKEN: ${{ secrets.VK_TOKEN }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          VK_GROUP_ID: ${{ vars.VK_GROUP_ID }}
+          CATEGORIES_JSON: ${{ secrets.CATEGORIES_JSON }}
+          PUBLIC_LINK: ${{ vars.PUBLIC_LINK }}
+          PUBLIC_CAPTION: ${{ vars.PUBLIC_CAPTION }}
+
+      - name: Commit state files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          for file in used_photos.json category_stats.json used_quotes.json scheduled_posts.json; do
+            [ -f "$file" ] && git add "$file"
+          done
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Update scheduled post state [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi
