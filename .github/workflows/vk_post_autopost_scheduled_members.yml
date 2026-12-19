@@ -45,12 +45,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          for file in used_photos.json category_stats_members.json used_quotes.json scheduled_posts_members.json; do
+          for file in used_photos_members.json category_stats_members.json used_quotes_members.json scheduled_posts_members.json; do
             [ -f "$file" ] && git add "$file"
           done
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update scheduled post state [skip ci]"
-            git pull --rebase origin main
+            git commit -m "Update members scheduled post state [skip ci]"
+            git pull --rebase -X theirs origin main
             git push origin main
           fi
