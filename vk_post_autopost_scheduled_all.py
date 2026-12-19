@@ -25,6 +25,7 @@ REPO_ROOT = os.getenv("GITHUB_WORKSPACE", os.getcwd())
 DATA_DIR = os.getenv("DATA_DIR", REPO_ROOT)
 os.makedirs(DATA_DIR, exist_ok=True)
 
+
 def env_int(name: str, default: int) -> int:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -35,10 +36,18 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
+def env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 PHOTOS_PER_POST = 9
 MIN_MUSIC = env_int("MIN_MUSIC", 1)
 MAX_MUSIC = env_int("MAX_MUSIC", 3)
 POST_INTERVAL_HOURS = env_int("POST_INTERVAL_HOURS", 6)
+ALTERNATE_MODES = env_bool("ALTERNATE_MODES", True)
 PUBLIC_LINK = os.getenv("PUBLIC_LINK", "")
 PUBLIC_CAPTION = os.getenv("PUBLIC_CAPTION", "Подписаться")
 
@@ -79,7 +88,6 @@ class ScheduledPhotoPoster:
                         data = json.load(f)
                     if isinstance(data, list):
                         cleaned = [str(x).strip() for x in data if str(x).strip()]
-                        # Убираем дубликаты с сохранением порядка
                         return list(dict.fromkeys(cleaned))
                 except Exception as e:
                     print(f"Ошибка чтения {path}: {e}")
@@ -182,6 +190,14 @@ class ScheduledPhotoPoster:
         count = random.randint(low, high)
         return random.sample(available, count)
 
+    def should_use_music(self) -> bool:
+        if not self.music_pool or MAX_MUSIC <= 0:
+            return False
+        if not ALTERNATE_MODES:
+            return True
+        posts_created = self.scheduled_posts.get("posts_created", 0)
+        return posts_created % 2 == 0
+
     def api(self, method: str, params: dict) -> dict:
         params = dict(params)
         params.update({"access_token": VK_TOKEN, "v": self.version})
@@ -243,8 +259,11 @@ class ScheduledPhotoPoster:
             if len(pool) >= PHOTOS_PER_POST
             else [random.choice(pool) for _ in range(PHOTOS_PER_POST)]
         )
-        selected_music = self.pick_music()
-        print(f"Выбрана категория '{category}', фото: {PHOTOS_PER_POST}, треков: {len(selected_music)}")
+
+        use_music = self.should_use_music()
+        selected_music = self.pick_music() if use_music else []
+        mode_name = "карусель + музыка" if selected_music else "сетка без музыки"
+        print(f"Выбрана категория '{category}', режим: {mode_name}, фото: {PHOTOS_PER_POST}, треков: {len(selected_music)}")
 
         message = f"[{PUBLIC_LINK}|{PUBLIC_CAPTION}]" if PUBLIC_LINK else ""
 
@@ -264,7 +283,6 @@ class ScheduledPhotoPoster:
             "message": message,
             "publish_date": int(publish_time.timestamp()),
         }
-        # В режиме grid VK не добавляет аудио, поэтому включаем grid только без треков
         if not selected_music:
             params["primary_attachments_mode"] = "grid"
 
@@ -282,7 +300,7 @@ class ScheduledPhotoPoster:
             self.scheduled_posts["next_post_time"] = publish_time
             self.scheduled_posts["posts_created"] = self.scheduled_posts.get("posts_created", 0) + 1
             self._save_schedule()
-            print(f"Создан отложенный пост {res['post_id']} на {publish_time.isoformat()}")
+            print(f"Создан отложенный пост {res['post_id']} ({mode_name}) на {publish_time.isoformat()}")
 
 
 if __name__ == "__main__":
